@@ -1,4 +1,10 @@
-# ZeroRemote
+<p align="center"><img src="store/icon.png" width="96" alt="Icono de ZeroRemote"></p>
+
+<h1 align="center">ZeroRemote</h1>
+
+<p align="center"><b>La pantalla, el teclado y los archivos del M5Stack Cardputer Zero en el navegador</b><br>En el lanzador del aparato se llama <b>Remote</b>.</p>
+
+<p align="center"><img alt="versión: 0.4.3" src="https://img.shields.io/badge/versi%C3%B3n-0.4.3-2E7D32"> <img alt="Cardputer Zero: Debian 13" src="https://img.shields.io/badge/Cardputer%20Zero-Debian%2013-E4002B?logo=debian&logoColor=white"> <img alt="LVGL: 9.5" src="https://img.shields.io/badge/LVGL-9.5-1F6FEB"> <img alt="tienda: CardputerZero" src="https://img.shields.io/badge/tienda-CardputerZero-555555"></p>
 
 La pantalla del **M5Stack Cardputer Zero** en el navegador, en directo, su teclado y sus
 archivos: para manejarlo desde el móvil o el portátil sin tocarlo y pasarle música, fotos o
@@ -64,7 +70,7 @@ Medidas en el Cardputer: leer la pantalla 0,1 ms; comprimir una foto entera 11 m
 
 ## Instalar
 
-Es un `.deb` (app + servicio). Desde un ordenador con SSH al Cardputer:
+La forma más fácil es la **tienda de apps** del propio Cardputer Zero. También se puede bajar el `.deb` de la última versión de **[Releases](../../releases/latest)** e instalarlo con `sudo apt install ./ZeroRemote_*_arm64.deb`. Es un `.deb` con la app y el servicio. Para compilarlo e instalarlo desde un ordenador con SSH al Cardputer:
 
 ```sh
 Tools/instalar.sh          # compila, prueba e instala en cpzero; o Tools/instalar.sh <host>
