@@ -28,7 +28,16 @@ fi
 # Docker se queda con las variables de entorno y la orden.
 en_docker() {
     if [ "$CON_DOCKER" = 1 ]; then
-        docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -v "$PWD":/src -w /src "$@"
+        # .cache es un enlace al SDK de fuera del repositorio (~/.local/share/cardputer-zero-sdk):
+        # se monta en la misma ruta, o dentro del contenedor el enlace no lleva a ningún sitio.
+        local sdk=()
+        if [ -L .cache ]; then
+            local destino
+            destino=$(readlink -f .cache)
+            mkdir -p "$destino"
+            sdk=(-v "$destino":"$destino")
+        fi
+        docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -v "$PWD":/src "${sdk[@]}" -w /src "$@"
         return
     fi
     local entorno=()

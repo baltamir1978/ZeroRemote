@@ -21,7 +21,7 @@ import sys
 import time
 import urllib.parse
 
-from . import __version__, config, files, keys, screen, ws
+from . import __version__, audio, config, device, files, keys, screen, ws
 
 PORT = 8320
 WEB_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "web")
@@ -32,6 +32,7 @@ STATIC = {
     "/index.html": ("index.html", "text/html; charset=utf-8"),
     "/manifest.webmanifest": ("manifest.webmanifest", "application/manifest+json"),
     "/icon.svg": ("icon.svg", "image/svg+xml"),
+    "/upscale.js": ("upscale.js", "text/javascript; charset=utf-8"),
     "/favicon.ico": ("icon-32.png", "image/png"),
     "/icon-32.png": ("icon-32.png", "image/png"),
     "/icon-180.png": ("icon-180.png", "image/png"),
@@ -151,6 +152,8 @@ class Server:
         bl_root = "/sys/class/backlight"
         if os.path.isdir(bl_root) and os.listdir(bl_root):
             self.backlight = os.path.join(bl_root, sorted(os.listdir(bl_root))[0])
+        self.audio_clients = 0
+        self.speaker_muted = False  # lo hemos silenciado nosotros: hay que devolverlo
         self.keyboard = None
         try:
             self.keyboard = keys.Keyboard(args.keyboard or keys.find_keyboard())
@@ -201,6 +204,11 @@ class Server:
                 await self.reply(writer, 403, b"Remote screen is off")
             else:
                 await self.websocket(reader, writer, headers, peer)
+        elif path == "/audio" and method == "GET" and headers.get("upgrade", "").lower() == "websocket":
+            if not self.settings.screen:
+                await self.reply(writer, 403, b"Remote screen is off")
+            else:
+                await self.audio_socket(reader, writer, headers, peer)
         elif path in STATIC and method == "GET":
             name, ctype = STATIC[path]
             if name == "index.html":
@@ -212,6 +220,15 @@ class Server:
             await self.reply_json(writer, {"version": __version__, "screen": self.settings.screen,
                                            "files": self.settings.files,
                                            "roots": [{"key": r["key"], "label": r["label"]} for r in files.roots(self.home)]})
+        elif path == "/api/device" and method == "GET":
+            data = await asyncio.to_thread(device.info, self.battery)
+            data["wifi"]["name"] = await asyncio.to_thread(device.wifi_name)
+            data["version"] = __version__
+            await self.reply_json(writer, data)
+        elif path == "/api/logs" and method == "GET":
+            await self.api_logs(query, writer)
+        elif path == "/api/power" and method == "POST":
+            await self.api_power(query, writer, peer)
         elif path.startswith("/api/"):
             if not self.settings.files:
                 raise files.FileError(403, "Compartir archivos está apagado (actívalo en Remote, en el Cardputer)")
@@ -261,6 +278,47 @@ class Server:
             for w in list(self.screen_clients):
                 w.close()
         self.settings = new
+
+    # --- Aparato ---
+
+    async def api_logs(self, query, writer):
+        try:
+            cmd = device.log_command(query.get("unit", ""), int(query.get("lines", "80")))
+        except ValueError:
+            cmd = None
+        if cmd is None:
+            raise files.FileError(400, "Registro no válido")
+        proc = await asyncio.create_subprocess_exec(*cmd, stdout=asyncio.subprocess.PIPE,
+                                                    stderr=asyncio.subprocess.STDOUT,
+                                                    env={**os.environ, "LC_ALL": "C.UTF-8"})
+        try:
+            out, _ = await asyncio.wait_for(proc.communicate(), 10)
+        except asyncio.TimeoutError:
+            proc.kill()
+            out = b"(journalctl no contesta)"
+        await self.reply(writer, 200, out or b"(vacio)", "text/plain; charset=utf-8")
+
+    async def api_power(self, query, writer, peer):
+        """Reiniciar o apagar. Sólo con la pantalla remota encendida: es control del aparato,
+        como el teclado. Se contesta antes de hacerlo, o la web no sabría si ha ido."""
+        if not self.settings.screen:
+            raise files.FileError(403, "La pantalla remota está apagada")
+        commands = device.power_commands(query.get("action", ""))
+        if commands is None:
+            raise files.FileError(400, "Acción no válida")
+        log(f"{query['action']} from {peer[0]}")
+        await self.reply_json(writer, {"ok": True})
+        await writer.drain()
+
+        async def later():
+            await asyncio.sleep(1)
+            for cmd in commands:
+                proc = await asyncio.create_subprocess_exec(*cmd, stdout=asyncio.subprocess.DEVNULL,
+                                                            stderr=asyncio.subprocess.DEVNULL)
+                if await proc.wait() == 0:
+                    return
+            log(f"{query['action']}: not allowed")
+        asyncio.create_task(later())
 
     # --- Archivos ---
 
@@ -366,12 +424,83 @@ class Server:
         with open(os.path.join(WEB_DIR, name), "rb") as f:
             await self.reply(writer, 200, f.read(), ctype)
 
-    async def websocket(self, reader, writer, headers, peer):
+    async def upgrade(self, writer, headers):
         writer.write(
             "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
             f"Sec-WebSocket-Accept: {ws.accept_key(headers.get('sec-websocket-key', ''))}\r\n\r\n".encode()
         )
         await writer.drain()
+
+    # --- Sonido ---
+
+    def audio_env(self):
+        return {**os.environ, "XDG_RUNTIME_DIR": os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}"}
+
+    async def mute_speaker(self, on: bool):
+        if on != self.speaker_muted and await audio.set_speaker_mute(on, self.audio_env()):
+            self.speaker_muted = on
+
+    async def audio_socket(self, reader, writer, headers, peer):
+        """Lo que suena en el Cardputer, a quien lo pida. Cada oyente tiene su `pw-record`:
+        es poca cosa y así uno lento no frena a otro. El navegador puede pedir que se silencie
+        el altavoz ({"t": "mute", "on": true}); al irse el último oyente vuelve a sonar."""
+        await self.upgrade(writer, headers)
+        log(f"audio: {peer[0]} listening")
+        self.audio_clients += 1
+        started = await audio.start_capture(self.audio_env())
+        proc = None
+        try:
+            if started is None:
+                writer.write(ws.encode_frame(json.dumps({"t": "error", "msg": "No se puede grabar el sonido (PipeWire)"}).encode(), ws.OP_TEXT))
+                await writer.drain()
+                return
+            proc, first = started
+            splitter = audio.Splitter()
+
+            async def listen():
+                while True:
+                    try:
+                        opcode, payload = await ws.read_frame(reader)
+                    except (ws.ProtocolError, asyncio.IncompleteReadError, ConnectionError):
+                        return
+                    if opcode == ws.OP_CLOSE:
+                        return
+                    if opcode == ws.OP_PING:
+                        writer.write(ws.encode_frame(payload, ws.OP_PONG))
+                    elif opcode == ws.OP_TEXT:
+                        try:
+                            msg = json.loads(payload)
+                        except ValueError:
+                            continue
+                        if isinstance(msg, dict) and msg.get("t") == "mute":
+                            await self.mute_speaker(bool(msg.get("on")))
+
+            listener = asyncio.create_task(listen())
+            data = first
+            try:
+                while not listener.done():
+                    out = splitter.feed(data)
+                    if out:
+                        writer.write(ws.encode_frame(audio.HEADER + out, ws.OP_BINARY))
+                        await writer.drain()
+                    data = await proc.stdout.read(audio.chunk_bytes())
+                    if not data:
+                        break
+            finally:
+                listener.cancel()
+        except ConnectionError:
+            pass
+        finally:
+            if proc and proc.returncode is None:
+                proc.kill()
+                await proc.wait()
+            self.audio_clients -= 1
+            if self.audio_clients == 0 and self.speaker_muted:
+                await self.mute_speaker(False)
+            log(f"audio: {peer[0]} gone")
+
+    async def websocket(self, reader, writer, headers, peer):
+        await self.upgrade(writer, headers)
         log(f"client connected: {peer[0]}")
         self.screen_clients[writer] = peer[0]
         self.last_client = peer[0]

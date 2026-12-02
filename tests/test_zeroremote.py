@@ -15,7 +15,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-from zeroremote import config, files, keys, screen, server, ws
+from zeroremote import audio, config, device, files, keys, screen, server, ws
 
 
 class WebSocketTest(unittest.TestCase):
@@ -278,6 +278,73 @@ class ConfigTest(unittest.TestCase):
             self.assertEqual(open(path).read(), "listening=1\nurl=http://x:8320/\n")
 
 
+class AudioTest(unittest.TestCase):
+    def test_chunk_is_whole_samples(self):
+        self.assertEqual(audio.chunk_bytes(22050, 1, 40), 1764)
+        self.assertEqual(audio.chunk_bytes(48000, 2, 40) % 4, 0)
+        self.assertEqual(audio.HEADER[:2], bytes([3, 1]))
+        self.assertEqual(int.from_bytes(audio.HEADER[2:6], "little"), 22050)
+
+    def test_wav_header_is_skipped(self):
+        wav = b"RIFF" + b"\0" * 4 + b"WAVEfmt " + b"\0" * 20 + b"data" + b"\xff\xff\xff\x7f" + b"\x01\x02\x03\x04"
+        self.assertEqual(audio.strip_wav_header(wav), (b"\x01\x02\x03\x04", True))
+        self.assertEqual(audio.strip_wav_header(b"RIFF\0\0\0\0WAVE"), (b"", False))  # aún no ha llegado
+        self.assertEqual(audio.strip_wav_header(b"\x05\x06"), (b"\x05\x06", True))  # parec: sin cabecera
+
+    def test_splitter_keeps_samples_whole(self):
+        sp = audio.Splitter(channels=1)
+        self.assertEqual(sp.feed(b"RIFF\0\0\0\0WAVE"), b"")
+        self.assertEqual(sp.feed(b"fmt " + b"\0" * 20 + b"data\0\0\0\0" + b"\x01\x02\x03"), b"\x01\x02")
+        self.assertEqual(sp.feed(b"\x04"), b"\x03\x04")
+        raw = audio.Splitter(channels=2)
+        self.assertEqual(raw.feed(b"\x01\x02\x03\x04\x05"), b"\x01\x02\x03\x04")
+
+
+class DeviceTest(unittest.TestCase):
+    def test_parsers(self):
+        mem = device.meminfo("MemTotal:  423968 kB\nMemAvailable: 200704 kB\nSwapTotal: 204800 kB\nSwapFree: 153600 kB\n")
+        self.assertEqual(mem, {"MemTotal": 414, "MemAvailable": 196, "SwapTotal": 200, "SwapFree": 150})
+        wireless = ("Inter-| sta-|   Quality        |\n face | tus | link level noise |\n"
+                    " wlan0: 0000   56.  -54.  -256        0      0      0      0      0        0\n")
+        self.assertEqual(device.wifi_signal(wireless), 80)
+        self.assertIsNone(device.wifi_signal(""))
+        self.assertEqual(device.hours_left(1000, 400), 2.5)
+        self.assertIsNone(device.hours_left(1000, -100))  # cargando
+        self.assertIsNone(device.hours_left(None, 400))
+
+    def test_info_from_a_fake_tree(self):
+        with tempfile.TemporaryDirectory() as root:
+            def put(rel, text):
+                path = os.path.join(root, rel)
+                os.makedirs(os.path.dirname(path), exist_ok=True)
+                with open(path, "w") as f:
+                    f.write(text)
+            bat = "sys/class/power_supply/bq27220-0"
+            put(f"{bat}/capacity", "81\n")
+            put(f"{bat}/status", "Discharging\n")
+            put(f"{bat}/current_now", "-400000\n")
+            put(f"{bat}/charge_now", "1000000\n")
+            put(f"{bat}/voltage_now", "3920000\n")
+            put("proc/loadavg", "1.00 0.5 0.2 1/100 99\n")
+            put("proc/meminfo", "MemTotal: 423968 kB\nMemAvailable: 200704 kB\n")
+            put("proc/uptime", "3725.4 100.0\n")
+            put("sys/class/thermal/thermal_zone0/temp", "45678\n")
+            put("sys/devices/system/cpu/cpu0/cpufreq/scaling_cur_freq", "1000000\n")
+            d = device.info(bat, root=root, disk=root)
+        self.assertEqual(d["battery"], {"percent": 81, "status": "Discharging", "draw_ma": 400, "voltage": 3.92, "hours_left": 2.5})
+        self.assertEqual((d["cpu"]["load"], d["cpu"]["temp_c"], d["cpu"]["mhz"]), (1.0, 45.7, 1000))
+        self.assertEqual(d["memory"]["available_mb"], 196)
+        self.assertEqual(d["uptime_s"], 3725)
+        self.assertGreater(d["disk"]["total"], 0)
+
+    def test_only_known_logs_and_actions(self):
+        self.assertEqual(device.log_command("zeroremote", 80)[:3], ["journalctl", "-u", "zeroremote"])
+        self.assertIn("500", device.log_command("system", 10**6))  # con tope
+        self.assertIsNone(device.log_command("; rm -rf /", 10))
+        self.assertEqual(device.power_commands("reboot")[0], ["systemctl", "reboot"])
+        self.assertIsNone(device.power_commands("halt"))
+
+
 class FileApiTest(unittest.TestCase):
     """El servidor de verdad, en 127.0.0.1, con un HOME de mentira."""
 
@@ -381,6 +448,17 @@ class FileApiTest(unittest.TestCase):
         with self.assertRaises(urllib.error.HTTPError) as e:
             urllib.request.urlopen(req, timeout=5)
         self.assertEqual(e.exception.code, 416)
+
+    def test_device_api(self):
+        code, body, _ = self.call("GET", "/api/device")
+        self.assertEqual(code, 200)
+        d = json.loads(body)
+        self.assertIn("memory", d)
+        self.assertEqual(d["version"], server.__version__)
+        self.assertEqual(self.call("GET", "/api/logs", unit="nope")[0], 400)
+        self.assertEqual(self.call("POST", "/api/power", action="halt")[0], 400)
+        self.srv.settings = config.Settings(screen=False, files=True)
+        self.assertEqual(self.call("POST", "/api/power", action="reboot")[0], 403)
 
     def test_refusals(self):
         open(os.path.join(self.home, "secreto"), "w").close()

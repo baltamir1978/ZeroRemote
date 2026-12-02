@@ -126,6 +126,35 @@
   .sw input:focus-visible + i { outline: 2px solid var(--accent); outline-offset: 2px; }
   #alloff { display: none; }
   #alloff.show { display: block; }
+  /* Ampliación (WebGL) y sonido, debajo de la pantalla. */
+  #view { display: none; image-rendering: auto; }
+  #screenwrap.gl #view { display: block; }
+  #screenwrap.gl #screen { display: none; }
+  .bar2 { display: flex; gap: 8px; margin-top: 10px; align-items: stretch; flex-wrap: wrap; }
+  .seg { display: flex; background: var(--key); border-radius: 10px; padding: 3px; gap: 3px; flex: 1 1 100%; }
+  .seg button { flex: 1; min-height: 38px; border-radius: 8px; background: none; font-weight: 550; font-size: 14px;
+    touch-action: manipulation; }
+  .seg button.on { background: var(--surface); color: var(--accent); }
+  .bar2 > button { min-height: 44px; padding: 0 12px; touch-action: manipulation; flex: 1 1 110px; font-size: 14px; }
+  .bar2 > button.on { background: var(--key-down); }
+  .bar2 > button:disabled { opacity: .45; }
+  #audiomsg { color: var(--muted); font-size: 13px; margin: 6px 2px 0; min-height: 1em; }
+  /* Aparato */
+  #devsec { margin-top: 22px; }
+  .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
+  .tile { background: var(--surface); border-radius: 10px; padding: 9px 12px; min-height: 62px; }
+  .tile b { display: block; font-size: 12.5px; color: var(--muted); font-weight: 550; }
+  .tile span { display: block; font-size: 16px; font-weight: 650; font-variant-numeric: tabular-nums; margin-top: 2px; }
+  .tile small { display: block; color: var(--muted); font-size: 12.5px; font-variant-numeric: tabular-nums; }
+  .logbar { display: flex; gap: 8px; margin-top: 12px; }
+  .logbar select { flex: 1; font: inherit; border: 0; border-radius: 10px; background: var(--key); color: var(--text);
+    min-height: 44px; padding: 0 10px; }
+  .logbar button { min-height: 44px; padding: 0 14px; touch-action: manipulation; }
+  #log { display: none; margin: 8px 0 0; background: var(--surface); border-radius: 10px; padding: 10px; font: 11.5px/1.4 ui-monospace, Menlo, Consolas, monospace;
+    max-height: 320px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--text); }
+  #log.show { display: block; }
+  .powerbar { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 12px; }
+  .powerbar button { min-height: 44px; touch-action: manipulation; color: var(--bad); }
 </style>
 </head>
 <body>
@@ -147,8 +176,20 @@
   <section id="remote">
   <div id="screenwrap">
     <canvas id="screen" width="320" height="170" aria-label="Pantalla del Cardputer"></canvas>
+    <canvas id="view" aria-label="Pantalla del Cardputer"></canvas>
     <div id="overlay">Pantalla apagada. Toca para despertarla.</div>
   </div>
+
+  <div class="bar2">
+    <div class="seg" id="quality" title="Cómo se amplía la pantalla">
+      <button type="button" data-q="pixel">Píxel</button>
+      <button type="button" data-q="xbr">Suave</button>
+      <button type="button" data-q="sharp">Nítido</button>
+    </div>
+    <button type="button" id="sound">Sonido</button>
+    <button type="button" id="mute" disabled>Callar altavoz</button>
+  </div>
+  <p id="audiomsg"></p>
 
   <div class="keys" id="keys">
     <button data-code="1">Esc</button>
@@ -168,6 +209,31 @@
     para mantener la tecla (Esc largo sale de las apps). «Teclado» abre el del móvil para
     escribir. Con un teclado físico, escribe directamente.</p>
   </section>
+  <section id="devsec">
+    <h2>Aparato <small id="uptime"></small></h2>
+    <div class="tiles">
+      <div class="tile"><b>Batería</b><span id="dBat">—</span><small id="dBat2"></small></div>
+      <div class="tile"><b>CPU</b><span id="dCpu">—</span><small id="dCpu2"></small></div>
+      <div class="tile"><b>Memoria libre</b><span id="dMem">—</span><small id="dMem2"></small></div>
+      <div class="tile"><b>Tarjeta libre</b><span id="dDisk">—</span><small id="dDisk2"></small></div>
+      <div class="tile"><b>Wifi</b><span id="dWifi">—</span><small id="dWifi2"></small></div>
+    </div>
+    <div class="logbar">
+      <select id="logunit" aria-label="Registro">
+        <option value="launcher">Registro del lanzador</option>
+        <option value="zeroremote">Registro de ZeroRemote</option>
+        <option value="zeropower">Registro de ZeroPower</option>
+        <option value="system">Registro del sistema</option>
+      </select>
+      <button type="button" id="logbtn">Ver</button>
+    </div>
+    <pre id="log"></pre>
+    <div class="powerbar" id="powerbar">
+      <button type="button" data-act="reboot">Reiniciar</button>
+      <button type="button" data-act="poweroff">Apagar</button>
+    </div>
+  </section>
+
   <p id="remoteoff" class="off" hidden>La pantalla remota está apagada. Se enciende arriba o
     en la app <b>Remote</b> del Cardputer.</p>
 
@@ -189,6 +255,7 @@
   <textarea id="typer" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false"></textarea>
 </main>
 
+<script src="upscale.js"></script>
 <script>
 "use strict";
 const W = 320, H = 170;
@@ -205,6 +272,30 @@ for (let p = 0; p < 65536; p++) {
   const r = (p >> 11) & 31, g = (p >> 5) & 63, b = p & 31;
   lut[p] = 0xff000000 | (((b << 3) | (b >> 2)) << 16) | (((g << 2) | (g >> 4)) << 8) | ((r << 3) | (r >> 2));
 }
+
+// --- Ampliación con la tarjeta gráfica (upscale.js); sin WebGL2, el lienzo de siempre ---
+const view = $("view");
+const up = window.Upscaler ? new Upscaler(view) : null;
+let quality = "xbr";
+try { quality = localStorage.getItem("zeroremote-quality") || "xbr"; } catch (_) {}
+if (up && up.ok) $("screenwrap").classList.add("gl");
+else $("quality").hidden = true;
+let pendingRender = false;
+function render() {
+  if (!up || !up.ok || pendingRender) return;
+  pendingRender = true;  // como mucho una vez por fotograma del navegador
+  requestAnimationFrame(() => { pendingRender = false; up.upload(image); up.render(quality); });
+}
+function paintQuality() {
+  document.querySelectorAll("#quality button").forEach((b) => b.classList.toggle("on", b.dataset.q === quality));
+}
+document.querySelectorAll("#quality button").forEach((b) => b.onclick = () => {
+  quality = b.dataset.q;
+  try { localStorage.setItem("zeroremote-quality", quality); } catch (_) {}
+  paintQuality(); render();
+});
+paintQuality();
+new ResizeObserver(render).observe(view);
 
 let socket = null, retry = 500, brightness = null;
 let chain = Promise.resolve();          // las franjas se pintan en orden
@@ -252,7 +343,7 @@ function connect() {
     bytes += ev.data.byteLength;
     const buf = ev.data;
     // Fin de imagen (1 byte, tipo 2): se cuenta cuando sus franjas ya están pintadas.
-    if (buf.byteLength === 1 && new Uint8Array(buf)[0] === 2) { chain = chain.then(() => { frames++; }); return; }
+    if (buf.byteLength === 1 && new Uint8Array(buf)[0] === 2) { chain = chain.then(() => { frames++; render(); }); return; }
     chain = chain.then(() => paintBand(buf)).catch(() => {});
   };
   socket.onclose = () => {
@@ -367,8 +458,117 @@ $("kbd").addEventListener("click", () => {
 // manda dónde se ha tocado, de 0 (izquierda) a 1 (derecha). El teclado del móvil se abre con
 // su botón.
 $("screenwrap").addEventListener("click", (e) => {
-  const r = canvas.getBoundingClientRect();
+  const r = ($("screenwrap").classList.contains("gl") ? view : canvas).getBoundingClientRect();
   send({ t: "touch", x: Math.min(Math.max((e.clientX - r.left) / r.width, 0), 1) });
+});
+
+// --- Sonido: lo que suena en el Cardputer, por su propio WebSocket (/audio) ---
+// PCM de 16 bits; cada mensaje: tipo 3, canales, frecuencia (4 bytes) y las muestras. Se
+// programa cada trozo justo detrás del anterior, con un colchón de 150 ms; si se acumula más
+// de medio segundo (la red se atasca), se tira lo viejo para no ir con retraso.
+
+let audioSock = null, actx = null, playAt = 0, muted = false;
+function audioMsg(t) { $("audiomsg").textContent = t; }
+function playChunk(buf) {
+  const v = new DataView(buf);
+  if (v.getUint8(0) !== 3) return;
+  const ch = v.getUint8(1), rate = v.getUint32(2, true);
+  const pcm = new Int16Array(buf.slice(6));
+  const n = Math.floor(pcm.length / ch);
+  if (!n) return;
+  const ab = actx.createBuffer(ch, n, rate);
+  for (let c = 0; c < ch; c++) {
+    const out = ab.getChannelData(c);
+    for (let i = 0; i < n; i++) out[i] = pcm[i * ch + c] / 32768;
+  }
+  const now = actx.currentTime;
+  if (playAt < now + 0.05 || playAt > now + 0.5) playAt = now + 0.15;
+  const src = actx.createBufferSource();
+  src.buffer = ab; src.connect(actx.destination); src.start(playAt);
+  playAt += ab.duration;
+}
+function stopSound() {
+  if (audioSock) { audioSock.onclose = null; audioSock.close(); audioSock = null; }
+  if (actx) { actx.close(); actx = null; }
+  muted = false;
+  $("sound").classList.remove("on"); $("sound").textContent = "Sonido";
+  $("mute").disabled = true; $("mute").classList.remove("on"); $("mute").textContent = "Callar altavoz";
+}
+$("sound").onclick = () => {
+  if (audioSock) { stopSound(); audioMsg(""); return; }
+  // El AudioContext tiene que nacer de un toque: los navegadores no dejan sonar sin él.
+  actx = new (window.AudioContext || window.webkitAudioContext)();
+  playAt = 0;
+  audioSock = new WebSocket((location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/audio");
+  audioSock.binaryType = "arraybuffer";
+  $("sound").classList.add("on"); $("sound").textContent = "Sonido: sí";
+  audioMsg("Conectando el sonido…");
+  audioSock.onopen = () => { $("mute").disabled = false; audioMsg("Suena lo que suena en el Cardputer (unos 44 KB/s)."); };
+  audioSock.onmessage = (ev) => {
+    if (typeof ev.data === "string") {
+      try { const m = JSON.parse(ev.data); if (m.t === "error") audioMsg(m.msg); } catch (_) {}
+      return;
+    }
+    if (actx) playChunk(ev.data);
+  };
+  audioSock.onclose = () => { stopSound(); audioMsg("Sonido cortado."); };
+};
+$("mute").onclick = () => {
+  if (!audioSock || audioSock.readyState !== 1) return;
+  muted = !muted;
+  audioSock.send(JSON.stringify({ t: "mute", on: muted }));
+  $("mute").classList.toggle("on", muted);
+  $("mute").textContent = muted ? "Altavoz callado" : "Callar altavoz";
+};
+
+// --- Aparato: batería, CPU, memoria, tarjeta, wifi; registro; reiniciar y apagar ---
+
+function duration(s) {
+  const d = Math.floor(s / 86400), h = Math.floor(s / 3600) % 24, m = Math.floor(s / 60) % 60;
+  return (d ? d + " d " : "") + (d || h ? h + " h " : "") + m + " min";
+}
+async function refreshDevice() {
+  if (document.hidden) return;
+  let d;
+  try { const r = await fetch("/api/device", { cache: "no-store" }); if (!r.ok) return; d = await r.json(); }
+  catch (_) { return; }
+  const b = d.battery, c = d.cpu, m = d.memory;
+  $("dBat").textContent = b.percent != null ? b.percent + " %" : "—";
+  const left = b.hours_left != null ? " · quedan " + (b.hours_left >= 1 ? b.hours_left.toFixed(1).replace(".", ",") + " h" : Math.round(b.hours_left * 60) + " min") : "";
+  $("dBat2").textContent = b.status === "Charging" ? "cargando" + (b.voltage ? " · " + b.voltage.toFixed(2).replace(".", ",") + " V" : "")
+    : (b.draw_ma != null ? b.draw_ma + " mA" : "") + left;
+  $("dCpu").textContent = c.load != null ? Math.round(100 * c.load / (c.cores || 1)) + " %" : "—";
+  $("dCpu2").textContent = [c.temp_c != null ? c.temp_c.toFixed(0) + " °C" : "", c.mhz ? c.mhz + " MHz" : ""].filter(Boolean).join(" · ");
+  $("dMem").textContent = m.available_mb != null ? m.available_mb + " MB" : "—";
+  $("dMem2").textContent = (m.total_mb ? "de " + m.total_mb + " MB" : "") + (m.swap_used_mb ? " · swap " + m.swap_used_mb + " MB" : "");
+  $("dDisk").textContent = d.disk.free != null ? human(d.disk.free) : "—";
+  $("dDisk2").textContent = d.disk.total ? "de " + human(d.disk.total) : "";
+  $("dWifi").textContent = d.wifi.name || "—";
+  $("dWifi2").textContent = d.wifi.signal != null ? "señal " + d.wifi.signal + " %" : "";
+  $("uptime").textContent = d.uptime_s != null ? "encendido hace " + duration(d.uptime_s) : "";
+}
+setInterval(refreshDevice, 5000);
+
+$("logbtn").onclick = async () => {
+  const log = $("log");
+  log.classList.add("show"); log.textContent = "Leyendo…";
+  try {
+    const r = await fetch("/api/logs?" + new URLSearchParams({ unit: $("logunit").value, lines: 120 }), { cache: "no-store" });
+    log.textContent = await r.text();
+    log.scrollTop = log.scrollHeight;
+  } catch (_) { log.textContent = "No se ha podido leer"; }
+};
+
+document.querySelectorAll("#powerbar button").forEach((b) => b.onclick = async () => {
+  const act = b.dataset.act;
+  if (!confirm(act === "reboot" ? "¿Reiniciar el Cardputer? Tarda unos 30 s en volver."
+                                : "¿Apagar el Cardputer? Desde aquí no se puede volver a encender.")) return;
+  try {
+    const r = await fetch("/api/power?action=" + act, { method: "POST" });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.error || "Error " + r.status);
+    setConn(act === "reboot" ? "Reiniciando…" : "Apagando…", "warn");
+  } catch (e) { alert(e.message); }
 });
 
 // --- Lo que está encendido (lo deciden los interruptores de la app Remote) ---
@@ -383,6 +583,8 @@ async function refreshInfo() {
   $("swFiles").checked = info.files;
   $("remote").hidden = !info.screen;
   $("remoteoff").hidden = info.screen;
+  $("powerbar").hidden = !info.screen;
+  if (!info.screen && audioSock) stopSound();
   if (info.screen && !socket) connect();
   if (!info.screen && socket) socket.close();
   $("filesui").hidden = !info.files;
@@ -428,7 +630,7 @@ async function setSwitches(screen, files) {
   } catch (_) { alert("No se ha podido cambiar"); }
   if (!screen && !files) {
     $("alloff").classList.add("show");
-    $("remote").hidden = true; $("remoteoff").hidden = true; $("filesec").hidden = true;
+    $("remote").hidden = true; $("remoteoff").hidden = true; $("filesec").hidden = true; $("devsec").hidden = true;
     if (socket) socket.close();
     return;
   }
@@ -589,6 +791,7 @@ function upload(file) {
 }
 
 refreshInfo();
+refreshDevice();
 </script>
 </body>
 </html>

@@ -4,7 +4,7 @@
 
 <p align="center"><b>La pantalla, el teclado y los archivos del M5Stack Cardputer Zero en el navegador</b><br>En el lanzador del aparato se llama <b>Remote</b>.</p>
 
-<p align="center"><img alt="versión: 0.4.3" src="https://img.shields.io/badge/versi%C3%B3n-0.4.3-2E7D32"> <img alt="Cardputer Zero: Debian 13" src="https://img.shields.io/badge/Cardputer%20Zero-Debian%2013-E4002B?logo=debian&logoColor=white"> <img alt="LVGL: 9.5" src="https://img.shields.io/badge/LVGL-9.5-1F6FEB"> <img alt="tienda: CardputerZero" src="https://img.shields.io/badge/tienda-CardputerZero-555555"></p>
+<p align="center"><img alt="versión: 0.5.0" src="https://img.shields.io/badge/versi%C3%B3n-0.5.0-2E7D32"> <img alt="Cardputer Zero: Debian 13" src="https://img.shields.io/badge/Cardputer%20Zero-Debian%2013-E4002B?logo=debian&logoColor=white"> <img alt="LVGL: 9.5" src="https://img.shields.io/badge/LVGL-9.5-1F6FEB"> <img alt="tienda: CardputerZero" src="https://img.shields.io/badge/tienda-CardputerZero-555555"></p>
 
 La pantalla del **M5Stack Cardputer Zero** en el navegador, en directo, su teclado y sus
 archivos: para manejarlo desde el móvil o el portátil sin tocarlo y pasarle música, fotos o
@@ -29,9 +29,18 @@ desde el menú del navegador.
 
 ## Qué hace
 
-- **Pantalla en directo** (320×170, ampliada y nítida). Sólo se mandan las filas que cambian:
-  en un menú, unos cientos de bytes por cambio; con una foto a pantalla completa, unos 44 KB.
-  Hasta 20 actualizaciones por segundo.
+- **Pantalla en directo** (320×170). Sólo se mandan las filas que cambian: en un menú, unos
+  cientos de bytes por cambio; con una foto a pantalla completa, unos 44 KB. Hasta 20
+  actualizaciones por segundo. Se amplía con la tarjeta gráfica del móvil (WebGL2) al tamaño
+  real de su pantalla, de tres formas: **Píxel** (cuadrados nítidos), **Suave** (xBR: redondea
+  diagonales y curvas; la de por defecto) y **Nítido** (bicúbica + el afilado de AMD FSR 1).
+- **Sonido**: el botón *Sonido* deja oír en el móvil lo que suena en el Cardputer (música,
+  vídeos, las teclas del lanzador), unos 44 KB/s con un cuarto de segundo de retraso. *Callar
+  altavoz* silencia el del Cardputer mientras escuchas; vuelve a sonar al dejar de escuchar.
+- **Aparato**: batería (con lo que gasta y las horas que quedan), CPU (uso, temperatura, MHz),
+  memoria libre, espacio en la tarjeta, la wifi y su señal, desde cuándo está encendido, los
+  **registros** del lanzador, de ZeroRemote, de ZeroPower o del sistema, y **Reiniciar** y
+  **Apagar** (piden confirmar; sólo con la pantalla remota encendida).
 - **Teclado**: botones para Esc, Tab, Enter, flechas, borrar y espacio (mantenerlos pulsados
   mantiene la tecla: un Esc largo sale de las apps), el teclado del móvil para escribir, y
   cualquier teclado físico tecla a tecla.
@@ -59,6 +68,9 @@ sistema que corre con el usuario del aparato (no root), y la app Remote (C++ y L
   alguien mirando**; sin nadie conectado, duerme.
 - Manda las franjas de filas que cambian, comprimidas con zlib, por un WebSocket. El navegador
   las descomprime (`DecompressionStream`) y las pinta en un `<canvas>`.
+- El sonido sale por otro WebSocket (`/audio`): `pw-record` graba el «monitor» del altavoz
+  (lo que sale por él, aunque esté silenciado) en PCM de 16 bits, mono, 22 050 Hz, y el
+  navegador lo encadena trozo a trozo con Web Audio.
 - Las teclas se escriben en el propio dispositivo del teclado (`/dev/input/event3`): el
   lanzador, las apps y ZeroPower las reciben como si fueran de verdad. Sin root ni `uinput`.
 - Escucha **sólo en la IP de Tailscale** del aparato y rechaza clientes de fuera de
@@ -95,4 +107,6 @@ Tools/compilar.sh pruebas                          # app: simulador + ctest
 
 ## Licencia
 
-MIT.
+MIT. La ampliación (los sombreadores de `web/upscale.js`), la forma de grabar el sonido y la
+idea del panel *Aparato* vienen de [BlackLight](https://github.com/rwr0N1N/BlackLight), de
+rwr0n1n (MIT).

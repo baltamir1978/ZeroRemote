@@ -105,6 +105,24 @@ Tools/instalar.sh                                  # todo lo anterior + instalar
 
 ## Estado
 
+- **0.5.0 (2-dic-2026): ideas de BlackLight** (rwr0n1n, MIT, github.com/rwr0N1N/BlackLight).
+  - **Sonido** (`audio.py`, WebSocket `/audio`, sólo con la pantalla remota encendida): un
+    `pw-record -P "{ stream.capture.sink=true }"` por oyente (o `parec` del monitor), s16 mono
+    22 050 Hz en trozos de 40 ms con cabecera `[3, canales, frecuencia u32]`; `Splitter` quita la
+    cabecera WAV de `pw-record` y no parte muestras. `{"t":"mute","on":bool}` → `wpctl set-mute
+    @DEFAULT_AUDIO_SINK@`; al irse el último oyente se devuelve. **Probado en cpzero**: la captura
+    sigue con el altavoz silenciado (pico 28260 con un tono de 440 Hz), 41 KB/s. Ojo: con la
+    pantalla apagada, ZeroPower (*Sleep sound card*) aparca el audio del lanzador en su sumidero
+    nulo y eso ya no se oye.
+  - **Ampliación** `web/upscale.js` (sombreadores de BlackLight sin cambios: pixel, xBR, bicúbica +
+    RCAS) en un segundo `<canvas id="view">`; el de 320×170 sigue siendo la fuente (ImageData) y
+    se ve él si no hay WebGL2 (`#screenwrap.gl`). Se repinta al terminar cada imagen (tipo 2) y al
+    cambiar de tamaño, como mucho una vez por fotograma. Elección en `localStorage`.
+  - **Aparato** (`device.py`): `GET /api/device` (de /proc y /sys + `nmcli` para el nombre de la
+    wifi), `GET /api/logs?unit=launcher|zeroremote|zeropower|system` (lista cerrada → journalctl;
+    el usuario está en `adm`), `POST /api/power?action=reboot|poweroff` (pantalla remota
+    encendida; contesta y al segundo `systemctl`, si no `sudo -n`). La web refresca cada 5 s.
+  - `Tools/compilar.sh` monta en Docker el SDK al que apunta `.cache`.
 - **0.4.3 publicada en la tienda: enviada el 24-nov-2026, [#781](https://github.com/CardputerZero/packages/pull/781) con merge el 26-nov-2026.**
   Lo pidió Bruno. CI en verde; como es la primera publicación, espera a que la revise un
   responsable. Vídeo en el aparato y capturas de la web en el móvil en la release
