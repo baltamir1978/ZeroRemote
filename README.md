@@ -4,7 +4,7 @@
 
 <p align="center"><b>La pantalla, el teclado y los archivos del M5Stack Cardputer Zero en el navegador</b><br>En el lanzador del aparato se llama <b>Remote</b>.</p>
 
-<p align="center"><img alt="versión: 0.5.0" src="https://img.shields.io/badge/versi%C3%B3n-0.5.0-2E7D32"> <img alt="Cardputer Zero: Debian 13" src="https://img.shields.io/badge/Cardputer%20Zero-Debian%2013-E4002B?logo=debian&logoColor=white"> <img alt="LVGL: 9.5" src="https://img.shields.io/badge/LVGL-9.5-1F6FEB"> <img alt="tienda: CardputerZero" src="https://img.shields.io/badge/tienda-CardputerZero-555555"></p>
+<p align="center"><img alt="versión: 0.5.1" src="https://img.shields.io/badge/versi%C3%B3n-0.5.1-2E7D32"> <img alt="Cardputer Zero: Debian 13" src="https://img.shields.io/badge/Cardputer%20Zero-Debian%2013-E4002B?logo=debian&logoColor=white"> <img alt="LVGL: 9.5" src="https://img.shields.io/badge/LVGL-9.5-1F6FEB"> <img alt="tienda: CardputerZero" src="https://img.shields.io/badge/tienda-CardputerZero-555555"></p>
 
 La pantalla del **M5Stack Cardputer Zero** en el navegador, en directo, su teclado y sus
 archivos: para manejarlo desde el móvil o el portátil sin tocarlo y pasarle música, fotos o

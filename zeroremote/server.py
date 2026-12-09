@@ -671,6 +671,7 @@ async def main_async(args):
     conf_mtime = None
     srv = None
     hosts = []
+    last_status = None  # el estado se escribe sólo si cambia (antes, cada 2 s aunque no cambiara)
     while True:
         m = config.mtime(conf_path)
         if m != conf_mtime:
@@ -698,17 +699,20 @@ async def main_async(args):
             srv = None
             log("both off: not listening")
 
-        try:
-            config.write_status(status_path, {
-                "listening": 1 if srv else 0,
-                "url": f"http://{hosts[0]}:{args.port}/" if srv and hosts else "",
-                "screen": "on" if server.settings.screen else "off",
-                "files": "on" if server.settings.files else "off",
-                "clients": len(server.screen_clients),
-                "last_client": server.last_client,
-            })
-        except OSError as e:
-            log(f"status: {e}")
+        status = {
+            "listening": 1 if srv else 0,
+            "url": f"http://{hosts[0]}:{args.port}/" if srv and hosts else "",
+            "screen": "on" if server.settings.screen else "off",
+            "files": "on" if server.settings.files else "off",
+            "clients": len(server.screen_clients),
+            "last_client": server.last_client,
+        }
+        if status != last_status:
+            try:
+                config.write_status(status_path, status)
+                last_status = status
+            except OSError as e:
+                log(f"status: {e}")
         await asyncio.sleep(2)
 
 

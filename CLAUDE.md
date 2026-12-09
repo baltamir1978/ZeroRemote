@@ -110,6 +110,10 @@ Tools/instalar.sh                                  # todo lo anterior + instalar
 
 ## Estado
 
+- **0.5.1 (9-dic-2026): el servicio en reposo, más ligero.** Al repasar el gasto en reposo con
+  ZeroPower (Bruno): `main_async` reescribía cada 2 s el estado para la app
+  (`$XDG_RUNTIME_DIR/zeroremote/status`, en RAM) aunque no cambiara; ahora sólo si cambia. En
+  cpzero, de 4 a 2 *ticks* de CPU por minuto sin nadie mirando. Instalada con `Tools/instalar.sh`.
 - **0.5.0 (2-dic-2026): ideas de BlackLight** (rwr0n1n, MIT, github.com/rwr0N1N/BlackLight).
   - **Sonido** (`audio.py`, WebSocket `/audio`, sólo con la pantalla remota encendida): un
     `pw-record -P "{ stream.capture.sink=true }"` por oyente (o `parec` del monitor), s16 mono
