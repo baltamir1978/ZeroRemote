@@ -91,9 +91,11 @@ Tools/instalar.sh          # compila, prueba e instala en cpzero; o Tools/instal
 Hace falta que el usuario del aparato (uid 1000) esté en los grupos `video` e `input` (el del
 Cardputer ya lo está) y Tailscale en el Cardputer y en el móvil.
 
-**Ojo:** el lanzador 0.6.105 se cae al arrancar con 20 apps instaladas
-([CardputerZero/launcher#268](https://github.com/CardputerZero/launcher/issues/268)). Si ya
-tienes 19, quita una antes de instalar (el instalador lo comprueba).
+**Ojo:** el lanzador (hasta la 0.6.111 por lo menos) se cae al arrancar si alguna app trae un
+icono PNG de 16 bits por canal
+([CardputerZero/launcher#268](https://github.com/CardputerZero/launcher/issues/268), arreglado en
+el PR #280). No hay límite de apps. El instalador se niega si un icono de Remote es de 16 bits y
+avisa si lo es el de otra app del aparato.
 
 Opciones (`python3 -m zeroremote --help`): `--port`, `--fps`, `--listen <ip>` (por defecto la
 de Tailscale), `--any-client` (sólo para pruebas).

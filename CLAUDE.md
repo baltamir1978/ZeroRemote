@@ -74,8 +74,9 @@ Dos partes que van en el mismo `.deb`:
   (filas 76-99 del lanzador).
 - **9-dic-2026: no era por el número de apps.** Según los responsables (al cerrar launcher#268 el
   25-nov-2026), lo tumba un icono PNG de 16 bits por canal; arreglado en el PR #280, aún sin
-  publicar en la 0.6.111. El tope de 19 de `Tools/instalar.sh` sobra: lo que hay que vigilar es
-  que los iconos sean de 8 bits. Lo de abajo queda como historia.
+  publicar en la 0.6.111. `Tools/instalar.sh` ya no cuenta apps: se niega si un PNG del lanzador
+  en nuestro `.deb` pasa de 8 bits por canal y avisa si lo tiene otra app del aparato (lee el
+  byte 24 de la cabecera, la profundidad de IHDR). Lo de abajo queda como historia.
 - **El lanzador (APPLaunch 0.6.105) se cae al arrancar con 20 apps**
   (`free(): invalid next size`; [launcher#268](https://github.com/CardputerZero/launcher/issues/268)).
   `Tools/instalar.sh` se niega si ya hay 19. **24-nov-2026: no se reproduce.** Los responsables no
