@@ -125,6 +125,11 @@ Tools/instalar.sh                                  # todo lo anterior + instalar
     **Un guion que abra `/ws` tiene que mandar algo cada < 30 s** o se le corta.
   - Dos subidas a la vez del mismo nombre ya no escriben en el mismo `.part`.
   - `zeroremote/__init__.py` se había quedado en 0.5.0.
+  - Probado en `plex` con el servidor de verdad y Chrome sin pantalla: otra web (POST y
+    WebSocket) queda rechazada, y la propia sigue conectada 16 s con el corte a 6 s. **Sin instalar
+    en `cpzero`** (dejó de contestar a mitad de la instalación; el `.deb` está en
+    `~/Documentos/Software`). Release v0.5.2 y **en la tienda:
+    [#1845](https://github.com/CardputerZero/packages/pull/1845)** (fusionado).
 - **0.5.1 (9-dic-2026): el servicio en reposo, más ligero.** Al repasar el gasto en reposo con
   ZeroPower (Bruno): `main_async` reescribía cada 2 s el estado para la app
   (`$XDG_RUNTIME_DIR/zeroremote/status`, en RAM) aunque no cambiara; ahora sólo si cambia. En
