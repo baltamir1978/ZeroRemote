@@ -110,6 +110,21 @@ Tools/instalar.sh                                  # todo lo anterior + instalar
 
 ## Estado
 
+- **0.5.2 (21-dic-2026): sólo obedece a su propia página, y suelta la pantalla si nadie mira.**
+  De la revisión general del código.
+  - **Peticiones de otra web, rechazadas** (`server.same_site`, 403): el servicio no tiene
+    contraseña y el navegador de cualquier aparato de la tailnet obedece a la página que tenga
+    abierta, así que una web cualquiera podía hacer `POST /api/power`, borrar archivos o abrir el
+    WebSocket del teclado (con la app CLI y el sudo sin contraseña, todo el aparato). Ahora
+    `Origin` tiene que ser el propio, `Sec-Fetch-Site` no puede ser `cross-site` y `Host` tiene que
+    ser una IP, un nombre sin puntos o `*.ts.net` (DNS rebinding). Sin `Origin` (curl, guiones) pasa
+    como antes. La página (`/` y lo estático) sí se abre desde un enlace de fuera.
+  - **Latido**: la web manda `{"t":"alive"}` cada 5 s y cierra el WebSocket al ocultarse
+    (`visibilitychange`); el servicio corta a quien lleva 30 s callado (`--silence`). Antes, con el
+    móvil bloqueado y la página abierta, se seguía leyendo el framebuffer 20 veces por segundo.
+    **Un guion que abra `/ws` tiene que mandar algo cada < 30 s** o se le corta.
+  - Dos subidas a la vez del mismo nombre ya no escriben en el mismo `.part`.
+  - `zeroremote/__init__.py` se había quedado en 0.5.0.
 - **0.5.1 (9-dic-2026): el servicio en reposo, más ligero.** Al repasar el gasto en reposo con
   ZeroPower (Bruno): `main_async` reescribía cada 2 s el estado para la app
   (`$XDG_RUNTIME_DIR/zeroremote/status`, en RAM) aunque no cambiara; ahora sólo si cambia. En

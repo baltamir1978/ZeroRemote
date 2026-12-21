@@ -6,6 +6,7 @@ import json
 import os
 import struct
 import tempfile
+import time
 import unittest
 import zlib
 from types import SimpleNamespace
@@ -192,6 +193,20 @@ class StatusTest(unittest.TestCase):
         self.assertFalse(srv.allowed(None))
 
 
+class SameSiteTest(unittest.TestCase):
+    def test_same_site(self):
+        ok = server.same_site
+        self.assertTrue(ok({"host": "100.101.102.103:8320"}))  # curl, guiones
+        self.assertTrue(ok({"host": "100.101.102.103:8320", "origin": "http://100.101.102.103:8320"}))
+        self.assertTrue(ok({"host": "cpzero:8320", "origin": "http://cpzero:8320", "sec-fetch-site": "same-origin"}))
+        self.assertTrue(ok({"host": "cpzero.tail1234.ts.net:8320"}))
+        self.assertFalse(ok({"host": "100.101.102.103:8320", "origin": "http://evil.example"}))
+        self.assertFalse(ok({"host": "100.101.102.103:8320", "origin": "http://100.101.102.103:9999"}))
+        self.assertFalse(ok({"host": "100.101.102.103:8320", "origin": "null"}))
+        self.assertFalse(ok({"host": "100.101.102.103:8320", "sec-fetch-site": "cross-site"}))
+        self.assertFalse(ok({"host": "rebind.evil.example:8320", "origin": "http://rebind.evil.example:8320"}))
+
+
 class StaticTest(unittest.TestCase):
     def test_every_static_file_exists(self):
         for name, _ in server.STATIC.values():
@@ -351,7 +366,7 @@ class FileApiTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.home = self.tmp.name
-        args = SimpleNamespace(fb="/nonexistent", fps=1, keyboard="/nonexistent", any_client=False)
+        args = SimpleNamespace(fb="/nonexistent", fps=1, keyboard="/nonexistent", any_client=False, silence=1)
         self.srv = server.Server(args)
         self.srv.home = self.home
         self.srv.settings = config.Settings(screen=True, files=True)
@@ -374,14 +389,63 @@ class FileApiTest(unittest.TestCase):
         self.thread.join(5)
         self.tmp.cleanup()
 
-    def call(self, method, endpoint, body=None, **params):
+    def call(self, method, endpoint, body=None, headers=None, **params):
         url = f"http://127.0.0.1:{self.port}{endpoint}?" + urllib.parse.urlencode(params)
-        req = urllib.request.Request(url, data=body, method=method)
+        req = urllib.request.Request(url, data=body, method=method, headers=headers or {})
         try:
             with urllib.request.urlopen(req, timeout=5) as r:
                 return r.status, r.read(), dict(r.headers)
         except urllib.error.HTTPError as e:
             return e.code, e.read(), dict(e.headers)
+
+    def test_other_sites_are_refused(self):
+        """Una página de otra web no puede mandar nada: ni POST ni WebSocket."""
+        mine = f"http://127.0.0.1:{self.port}"
+        self.assertEqual(self.call("POST", "/api/settings", headers={"Origin": mine}, files="on")[0], 200)
+        for headers in ({"Origin": "http://evil.example"}, {"Origin": "null"},
+                        {"Sec-Fetch-Site": "cross-site"}, {"Host": "evil.example"}):
+            self.assertEqual(self.call("POST", "/api/settings", headers=headers, files="off")[0], 403, headers)
+            self.assertEqual(self.call("GET", "/api/files", headers=headers, root="music")[0], 403, headers)
+        self.assertTrue(self.srv.settings.files)
+        # La página sí se puede abrir desde un enlace de fuera.
+        self.assertEqual(self.call("GET", "/", headers={"Sec-Fetch-Site": "cross-site"})[0], 200)
+        upgrade = {"Connection": "Upgrade", "Upgrade": "websocket", "Sec-WebSocket-Key": "dGhlIHNhbXBsZSBub25jZQ=="}
+        self.assertEqual(self.call("GET", "/ws", headers={**upgrade, "Origin": "http://evil.example"})[0], 403)
+
+    def test_silent_viewer_is_dropped(self):
+        """Quien mira y deja de dar señales (móvil bloqueado) se corta; con latido, no."""
+        import socket as so
+        import struct as st
+
+        def frame(text):
+            data = text.encode()
+            return bytes([0x81, 0x80 | len(data)]) + b"\0\0\0\0" + data
+
+        def open_ws():
+            c = so.create_connection(("127.0.0.1", self.port), timeout=5)
+            c.sendall(b"GET /ws HTTP/1.1\r\nHost: 127.0.0.1\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+                      b"Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n")
+            self.assertIn(b"101", c.recv(4096))
+            return c
+
+        quiet, alive = open_ws(), open_ws()
+        for _ in range(5):
+            time.sleep(0.5)
+            alive.sendall(frame('{"t":"alive"}'))
+        self.assertEqual(len(self.srv.screen_clients), 1)
+        alive.close()
+        quiet.close()
+        time.sleep(0.3)  # que el servidor recoja las dos conexiones antes de parar
+
+    def test_two_uploads_of_the_same_name(self):
+        """Dos subidas a la vez del mismo nombre: dos archivos enteros, ninguno mezclado."""
+        import concurrent.futures
+        bodies = [b"a" * 300000, b"b" * 300000]
+        with concurrent.futures.ThreadPoolExecutor(2) as pool:
+            codes = list(pool.map(lambda b: self.call("POST", "/api/upload", b, root="music", name="x.bin")[0], bodies))
+        self.assertEqual(codes, [200, 200])
+        got = sorted(open(os.path.join(self.home, "Music", n), "rb").read() for n in os.listdir(os.path.join(self.home, "Music")))
+        self.assertEqual(got, bodies)
 
     def test_upload_list_download_mkdir_delete(self):
         data = os.urandom(200_000)

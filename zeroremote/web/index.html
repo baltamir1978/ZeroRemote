@@ -335,6 +335,7 @@ function connect() {
   socket.binaryType = "arraybuffer";
   setConn("Conectando…", "warn");
   socket.onopen = () => { retry = 500; setConn("Conectado", "ok"); };
+  const mine = socket;
   socket.onmessage = (ev) => {
     if (typeof ev.data === "string") {
       try { const m = JSON.parse(ev.data); if (m.t === "status") onStatus(m); } catch (_) {}
@@ -347,13 +348,27 @@ function connect() {
     chain = chain.then(() => paintBand(buf)).catch(() => {});
   };
   socket.onclose = () => {
+    if (socket !== mine) return;  // ya hay otra conexión (o se cerró a propósito)
     socket = null;
     setConn(info && !info.screen ? "Apagada" : "Desconectado", "bad");
     releaseAll();
-    if (!info || info.screen) setTimeout(connect, retry);
+    if (document.hidden) return;  // se vuelve a conectar al volver a la página
+    if (!info || info.screen) setTimeout(() => { if (!socket && !document.hidden) connect(); }, retry);
     retry = Math.min(retry * 2, 8000);
   };
 }
+
+// Con la página oculta (otra pestaña, el móvil bloqueado) se suelta la pantalla: mientras
+// alguien mira, el Cardputer la lee 20 veces por segundo. Y mientras se ve, un latido cada 5 s:
+// si el navegador congela la página sin cerrarla, el servicio lo nota y corta él.
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) {
+    if (socket) { const s = socket; socket = null; s.close(); releaseAll(); setConn("En pausa", "warn"); }
+  } else if (!socket && (!info || info.screen)) { retry = 500; connect(); }
+});
+setInterval(() => {
+  if (socket && socket.readyState === 1) socket.send('{"t":"alive"}');
+}, 5000);
 
 setInterval(() => {
   // Imágenes completas pintadas en el último segundo. Con la pantalla quieta es 0: no hay
@@ -585,7 +600,7 @@ async function refreshInfo() {
   $("remoteoff").hidden = info.screen;
   $("powerbar").hidden = !info.screen;
   if (!info.screen && audioSock) stopSound();
-  if (info.screen && !socket) connect();
+  if (info.screen && !socket && !document.hidden) connect();
   if (!info.screen && socket) socket.close();
   $("filesui").hidden = !info.files;
   $("filesoff").hidden = info.files;

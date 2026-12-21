@@ -51,6 +51,38 @@ for _ext, _type in ((".md", "text/plain"), (".log", "text/plain"), (".csv", "tex
 REASONS = {200: "OK", 206: "Partial Content", 416: "Range Not Satisfiable", 400: "Bad Request", 403: "Forbidden", 404: "Not Found", 405: "Method Not Allowed",
            411: "Length Required", 500: "Internal Server Error", 507: "Insufficient Storage"}
 CHUNK = 64 * 1024
+# La web manda {"t":"alive"} cada 5 s mientras se ve. Si en este tiempo no llega nada, quien mira
+# ya no está (móvil bloqueado, pestaña congelada, red caída sin avisar): se le corta, y sin nadie
+# mirando se deja de leer la pantalla 20 veces por segundo.
+SILENCE_S = 30
+
+
+def same_site(headers: dict) -> bool:
+    """¿Viene la petición de nuestra propia página (o de algo que no es un navegador)?
+
+    El servicio no tiene contraseña: lo protege que sólo se llega por Tailscale. Pero el
+    navegador de un aparato que sí está en Tailscale obedece a cualquier página: sin esto, una
+    web cualquiera podría apagar el Cardputer, borrar archivos o abrir el WebSocket del teclado.
+    - `Origin` (el navegador lo pone en todo POST y todo WebSocket): tiene que ser el nuestro.
+    - `Sec-Fetch-Site: cross-site`: lo mismo para los GET de otra página.
+    - `Host`: una IP, un nombre sin puntos (`cpzero`) o de Tailscale (`*.ts.net`); un dominio
+      de fuera apuntando a nuestra IP (DNS rebinding) haría pasar su página por la nuestra.
+    curl y los guiones no mandan `Origin`: pasan, como antes."""
+    host = headers.get("host", "").strip().lower()
+    name = host.rsplit(":", 1)[0] if not host.startswith("[") else host
+    if name:
+        try:
+            ipaddress.ip_address(name.strip("[]"))
+        except ValueError:
+            if "." in name and not name.endswith(".ts.net"):
+                return False
+    origin = headers.get("origin", "").strip().lower()
+    if origin and origin != "null":
+        if urllib.parse.urlsplit(origin).netloc != host:
+            return False
+    elif origin == "null":
+        return False
+    return headers.get("sec-fetch-site", "").strip().lower() != "cross-site"
 
 
 def log(msg: str):
@@ -153,6 +185,7 @@ class Server:
         if os.path.isdir(bl_root) and os.listdir(bl_root):
             self.backlight = os.path.join(bl_root, sorted(os.listdir(bl_root))[0])
         self.audio_clients = 0
+        self.uploads = 0
         self.speaker_muted = False  # lo hemos silenciado nosotros: hay que devolverlo
         self.keyboard = None
         try:
@@ -199,6 +232,11 @@ class Server:
             writer.close()
 
     async def route(self, method, path, query, headers, reader, writer, peer):
+        # La página se puede abrir desde un enlace de otra web; todo lo demás, sólo desde ella.
+        if not same_site(headers) and not (path in STATIC and method == "GET"):
+            log(f"refused (other site): {method} {path} from {peer[0]}, origin {headers.get('origin', '-')}")
+            await self.reply(writer, 403, b"Cross-site request refused")
+            return
         if path == "/ws" and method == "GET" and headers.get("upgrade", "").lower() == "websocket":
             if not self.settings.screen:
                 await self.reply(writer, 403, b"Remote screen is off")
@@ -387,7 +425,10 @@ class Server:
             raise files.FileError(411, "Falta el tamaño")
         files.check_space(folder, length)
         dest = files.unique_path(folder, name)
-        part = dest + ".part"  # oculto en los listados; si se corta, se borra
+        # Oculto en los listados; si se corta, se borra. Con un número propio: dos subidas a la
+        # vez del mismo nombre escribían en el mismo fichero.
+        self.uploads += 1
+        part = f"{dest}.{self.uploads}.part"
         log(f"upload {os.path.basename(dest)} ({length} B) from {peer[0]}")
         try:
             with open(part, "wb") as f:
@@ -400,6 +441,7 @@ class Server:
                     remaining -= len(chunk)
                     if not self.settings.files:
                         raise files.FileError(403, "Se ha apagado compartir archivos")
+            dest = files.unique_path(folder, name)  # otra subida igual pudo acabar antes: no se pisa
             os.replace(part, dest)
         finally:
             if os.path.exists(part):
@@ -608,7 +650,10 @@ class Server:
     async def receive_loop(self, reader, writer, pressed, status_soon):
         while True:
             try:
-                opcode, payload = await ws.read_frame(reader)
+                opcode, payload = await asyncio.wait_for(ws.read_frame(reader), self.args.silence)
+            except asyncio.TimeoutError:
+                log("client silent: dropped")
+                return
             except (ws.ProtocolError, asyncio.IncompleteReadError, ConnectionError):
                 return
             if opcode == ws.OP_CLOSE:
@@ -624,7 +669,7 @@ class Server:
                 code = int(msg.get("code", 0))
             except (ValueError, AttributeError, TypeError):
                 continue
-            if not self.keyboard:
+            if not self.keyboard or msg.get("t") == "alive":
                 continue
             status_soon.set()
             if msg.get("t") == "wake":
@@ -723,6 +768,8 @@ def main(argv=None):
     p.add_argument("--fps", type=float, default=20.0, help="screen reads per second while someone is watching")
     p.add_argument("--fb", default="/dev/fb0")
     p.add_argument("--keyboard", help="input device (default: the first real keyboard)")
+    p.add_argument("--silence", type=float, default=SILENCE_S,
+                   help="seconds without a message before a viewer is dropped")
     p.add_argument("--any-client", action="store_true", help="accept clients outside Tailscale (testing only)")
     args = p.parse_args(argv)
     try:
