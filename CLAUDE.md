@@ -115,6 +115,9 @@ Tools/instalar.sh                                  # todo lo anterior + instalar
 - **0.5.3 (1-ene-2027): los signos del teclado salen bien.** Bruno: con el teclado español del móvil
   no cuadraban. La web mandaba los códigos de un PC de EE. UU. Ahora van por el carácter y la tabla
   del aparato, también con teclado físico (`e.key`, no `e.code`).
+  Release v0.5.3 y **enviada a la tienda: [#2189](https://github.com/CardputerZero/packages/pull/2189)**.
+  `czdev` sólo tiene sesión en `plex`. Si da 404 al crear la rama, el fork `baltamir1978/packages`
+  está atrasado: `gh repo sync baltamir1978/packages --source CardputerZero/packages --branch main`.
 - **0.5.2 (21-dic-2026): sólo obedece a su propia página, y suelta la pantalla si nadie mira.**
   De la revisión general del código.
   - **Peticiones de otra web, rechazadas** (`server.same_site`, 403): el servicio no tiene
