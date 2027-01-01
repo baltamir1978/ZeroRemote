@@ -9,6 +9,7 @@ ni root.
 
 import fcntl
 import os
+import re
 import struct
 import time
 
@@ -17,12 +18,44 @@ SYN_REPORT = 0
 KEY_A, KEY_ENTER, KEY_ESC, KEY_LEFTSHIFT, KEY_TAB = 30, 28, 1, 42, 15
 KEY_LEFT, KEY_RIGHT = 105, 106
 KEY_MAX = 0x2FF
+# Mapa de la capa Sym que trae la imagen del Cardputer («keycode 51 = ampersand»).
+KEYMAP = "/usr/share/keymaps/tca8418_keypad_m5stack_keymap.map"
+KEYSYMS = {
+    "exclam": "!", "at": "@", "numbersign": "#", "dollar": "$", "percent": "%", "asciicircum": "^",
+    "ampersand": "&", "asterisk": "*", "parenleft": "(", "parenright": ")", "asciitilde": "~",
+    "grave": "`", "underscore": "_", "minus": "-", "plus": "+", "equal": "=", "bracketleft": "[",
+    "bracketright": "]", "braceleft": "{", "braceright": "}", "semicolon": ";", "colon": ":",
+    "apostrophe": "'", "quotedbl": '"', "less": "<", "greater": ">", "backslash": "\\", "bar": "|",
+    "comma": ",", "period": ".", "slash": "/", "question": "?",
+}
+# Si no está el fichero, el mismo mapa (el que usa ZeroPower, src/model/key_chars.cpp).
+DEFAULT_SYMBOLS = {
+    "!": 26, "@": 27, "#": 39, "$": 40, "%": 41, "^": 43, "&": 51, "*": 52, "(": 53, ")": 94,
+    "~": 55, "`": 69, "_": 70, "-": 71, "+": 72, "=": 73, "[": 74, "]": 75, "{": 76, "}": 77,
+    ";": 79, ":": 80, "'": 81, '"': 82, "<": 83, ">": 85, "\\": 86, "|": 89, ",": 90, ".": 91,
+    "/": 92, "?": 93,
+}
 EVENT = struct.Struct("llHHi")  # timeval (el núcleo pone la hora), type, code, value
 
 
 def _eviocgbit_key(size: int) -> int:
     # _IOC(_IOC_READ, 'E', 0x20 + EV_KEY, size)
     return (2 << 30) | (size << 16) | (ord("E") << 8) | (0x20 + EV_KEY)
+
+
+def symbols(path: str = KEYMAP) -> dict:
+    """Signo → código de tecla en el Cardputer. No son los de un PC: cada signo de la capa Sym
+    tiene su propio código (51 es «&», no la coma)."""
+    table = {}
+    try:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            for line in f:
+                m = re.match(r"\s*keycode\s+(\d+)\s*=\s*(\S+)", line)
+                if m and m[2] in KEYSYMS:
+                    table.setdefault(KEYSYMS[m[2]], int(m[1]))
+    except OSError:
+        pass
+    return table or dict(DEFAULT_SYMBOLS)
 
 
 def find_keyboard(root: str = "/dev/input") -> str:

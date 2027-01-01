@@ -72,6 +72,9 @@
   button.wide { grid-column: span 2; }
   button.accent { color: var(--accent); }
   .hint { color: var(--muted); font-size: 13px; margin: 12px 2px 0; }
+  #toast { position: fixed; left: 50%; top: 12px; transform: translateX(-50%); padding: 8px 14px; border-radius: 10px;
+    background: #222; color: #fff; font-size: 14px; white-space: nowrap; opacity: 0; transition: opacity .2s; pointer-events: none; z-index: 20; }
+  #toast.show { opacity: 1; }
   #typer { position: fixed; left: -100px; top: 0; width: 40px; height: 30px; opacity: 0; font-size: 16px; }
   .off { color: var(--muted); background: var(--surface); border-radius: 10px; padding: 14px; margin: 0; }
   #filesec { margin-top: 22px; }
@@ -252,6 +255,7 @@
       <div class="list" id="list"></div>
     </div>
   </section>
+  <div id="toast" role="status"></div>
   <textarea id="typer" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false"></textarea>
 </main>
 
@@ -396,51 +400,68 @@ document.querySelectorAll("#keys button[data-code]").forEach((b) => {
   b.addEventListener("contextmenu", (e) => e.preventDefault());
 });
 
-// Códigos de Linux (linux/input-event-codes.h). El teclado del Cardputer no tiene «-» ni «=»
-// normales: «-», «+» y «*» van por sus teclas del teclado numérico, que sí tiene.
+// Códigos de Linux (linux/input-event-codes.h) de las teclas que son las mismas en un PC y en
+// el Cardputer. Los signos no: cada uno tiene su código en la capa Sym del aparato, y la tabla
+// (info.symbols) la manda el servicio.
 const SHIFT = 42;
 const byCode = {
   Escape: 1, Digit1: 2, Digit2: 3, Digit3: 4, Digit4: 5, Digit5: 6, Digit6: 7, Digit7: 8, Digit8: 9,
-  Digit9: 10, Digit0: 11, Minus: 74, Backspace: 14, Tab: 15, KeyQ: 16, KeyW: 17, KeyE: 18, KeyR: 19,
-  KeyT: 20, KeyY: 21, KeyU: 22, KeyI: 23, KeyO: 24, KeyP: 25, BracketLeft: 26, BracketRight: 27,
+  Digit9: 10, Digit0: 11, Backspace: 14, Tab: 15, KeyQ: 16, KeyW: 17, KeyE: 18, KeyR: 19,
+  KeyT: 20, KeyY: 21, KeyU: 22, KeyI: 23, KeyO: 24, KeyP: 25,
   Enter: 28, NumpadEnter: 28, ControlLeft: 29, ControlRight: 29, KeyA: 30, KeyS: 31, KeyD: 32,
-  KeyF: 33, KeyG: 34, KeyH: 35, KeyJ: 36, KeyK: 37, KeyL: 38, Semicolon: 39, Quote: 40,
-  Backquote: 41, ShiftLeft: 42, ShiftRight: 42, Backslash: 43, KeyZ: 44, KeyX: 45, KeyC: 46,
-  KeyV: 47, KeyB: 48, KeyN: 49, KeyM: 50, Comma: 51, Period: 52, Slash: 53, AltLeft: 56,
-  AltRight: 56, Space: 57, CapsLock: 58, F1: 59, F2: 60, F3: 61, F4: 62, F5: 63, F6: 64, F7: 65,
-  F8: 66, F9: 67, F10: 68, NumpadSubtract: 74, NumpadAdd: 78, NumpadMultiply: 55, Home: 102,
-  ArrowUp: 103, PageUp: 104, ArrowLeft: 105, ArrowRight: 106, End: 107, ArrowDown: 108,
-  PageDown: 109, Insert: 110, Delete: 111,
+  KeyF: 33, KeyG: 34, KeyH: 35, KeyJ: 36, KeyK: 37, KeyL: 38, ShiftLeft: 42, ShiftRight: 42,
+  KeyZ: 44, KeyX: 45, KeyC: 46, KeyV: 47, KeyB: 48, KeyN: 49, KeyM: 50, AltLeft: 56, AltRight: 56,
+  Space: 57, CapsLock: 58, F1: 59, F2: 60, F3: 61, F4: 62, F5: 63, F6: 64, F7: 65,
+  F8: 66, F9: 67, F10: 68, Home: 102, ArrowUp: 103, PageUp: 104, ArrowLeft: 105, ArrowRight: 106,
+  End: 107, ArrowDown: 108, PageDown: 109, Insert: 110, Delete: 111,
 };
-// Carácter → [código, ¿con mayúsculas?] para lo que llega del teclado del móvil.
-const byChar = {};
-"abcdefghijklmnopqrstuvwxyz".split("").forEach((c) => {
-  const code = byCode["Key" + c.toUpperCase()];
-  byChar[c] = [code, false]; byChar[c.toUpperCase()] = [code, true];
-});
-"1234567890".split("").forEach((c) => (byChar[c] = [byCode["Digit" + c], false]));
-Object.assign(byChar, {
-  " ": [57, false], "\n": [28, false], "\t": [15, false], "-": [74, false], "+": [78, false],
-  "*": [55, false], "[": [26, false], "]": [27, false], ";": [39, false], "'": [40, false],
-  "`": [41, false], "\\": [43, false], ",": [51, false], ".": [52, false], "/": [53, false],
-  "!": [2, true], "@": [3, true], "#": [4, true], "$": [5, true], "%": [6, true], "^": [7, true],
-  "&": [8, true], "(": [10, true], ")": [11, true], "_": [74, true], "{": [26, true], "}": [27, true],
-  ":": [39, true], '"': [40, true], "~": [41, true], "|": [43, true], "<": [51, true], ">": [52, true],
-  "?": [53, true],
-});
+// Lo que los teclados de móvil ponen «bonito» y el Cardputer sólo tiene en ASCII.
+const PLAIN = { "“": '"', "”": '"', "«": '"', "»": '"', "‘": "'", "’": "'", "´": "'", "–": "-", "—": "-", "\u00a0": " " };
 
-function typeChar(ch) {
-  const k = byChar[ch];
-  if (!k) return;
-  if (k[1]) keyDown(SHIFT);
-  tap(k[0]);
-  if (k[1]) keyUp(SHIFT);
+// Carácter → [código, ¿con mayúsculas?], o null si el Cardputer no lo tiene (ñ, tildes, ¿, ¡, €).
+function charKey(ch) {
+  ch = PLAIN[ch] || ch;
+  if (/^[a-z]$/i.test(ch)) return [byCode["Key" + ch.toUpperCase()], ch !== ch.toLowerCase()];
+  if (/^[0-9]$/.test(ch)) return [byCode["Digit" + ch], false];
+  if (ch === " ") return [57, false];
+  if (ch === "\n") return [28, false];
+  if (ch === "\t") return [15, false];
+  const code = info && info.symbols && info.symbols[ch];
+  return code ? [code, false] : null;
 }
 
-// Teclado físico (portátil, o uno Bluetooth en el móvil): tecla a tecla, con su soltar.
+let toastTimer = 0;
+function cannotType(ch) {
+  const t = $("toast");
+  t.textContent = "El Cardputer no tiene «" + ch + "»";
+  t.classList.add("show");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.remove("show"), 2000);
+}
+
+function typeChar(ch) {
+  const k = charKey(ch);
+  if (!k) { cannotType(ch); return; }
+  // Los signos van sin mayúsculas aunque en el teclado de quien escribe las lleven (/ = ⇧7).
+  const shifted = held.has(SHIFT);
+  if (k[1] && !shifted) keyDown(SHIFT);
+  if (!k[1] && shifted) keyUp(SHIFT);
+  tap(k[0]);
+  if (k[1] && !shifted) keyUp(SHIFT);
+  if (!k[1] && shifted) keyDown(SHIFT);
+}
+
+// Teclado físico (portátil, o uno Bluetooth en el móvil): tecla a tecla, con su soltar. Los
+// signos van por el carácter que da (e.key), no por la tecla: depende del idioma del teclado.
 function physical(e) {
   if (e.isComposing || e.key === "Unidentified" || e.keyCode === 229) return false;
-  const code = byCode[e.code];
+  if (e.key === "Dead" || e.key === "AltGraph") return false;  // tilde suelta, AltGr: aún no es nada
+  if (e.key.length === 1 && !/^[a-z0-9 ]$/i.test(e.key)) {
+    e.preventDefault();
+    if (e.type === "keydown") typeChar(e.key);
+    return true;
+  }
+  const code = byCode[e.code] || (e.key.length === 1 ? charKey(e.key)[0] : undefined);
   if (code === undefined) return false;
   e.preventDefault();
   if (e.type === "keydown") { if (!e.repeat) keyDown(code); } else keyUp(code);

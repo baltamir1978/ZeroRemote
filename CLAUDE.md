@@ -57,9 +57,11 @@ Dos partes que van en el mismo `.deb`:
   escribe en `<nombre>.part` (oculto) y renombra; nunca pisa («nombre (1)»); deja 200 MB libres.
   API: `GET /api/info`, `GET /api/files`, `GET /api/download`, `POST /api/upload|mkdir|delete`
   con `root` y `path` en la query (subir: el cuerpo en crudo, no multipart).
-- Teclas: códigos de `linux/input-event-codes.h`. **El teclado `tca8418c` no tiene
-  `KEY_MINUS` (12) ni `KEY_EQUAL` (13)** y el núcleo descarta lo que el dispositivo no anuncia:
-  «-», «+» y «*» van por las del teclado numérico (74, 78, 55).
+- Teclas: letras, números y teclas de control, con los códigos de `linux/input-event-codes.h`.
+  **Los signos no**: cada uno tiene su código en la capa Sym del `tca8418c` (51 es «&», no la
+  coma; 90 es la coma), según `/usr/share/keymaps/tca8418_keypad_m5stack_keymap.map`.
+  `keys.symbols` lo lee (con copia de reserva) y la web lo recibe en `/api/info` (`symbols`).
+  Van siempre sin Mayúsculas. No hay ñ, tildes, ¿, ¡ ni €: la web avisa.
 - **Despertar y desbloquear** (tocar la pantalla en la web → `{"t":"wake","unlock":true}`):
   Mayúsculas hasta que hay brillo (el salvapantallas a veces no enciende a la primera) y, si
   `screen.is_lockscreen` ve el aviso amarillo «Press TAB/ENTER to unlock» (franja x 60-180,
@@ -110,6 +112,9 @@ Tools/instalar.sh                                  # todo lo anterior + instalar
 
 ## Estado
 
+- **0.5.3 (1-ene-2027): los signos del teclado salen bien.** Bruno: con el teclado español del móvil
+  no cuadraban. La web mandaba los códigos de un PC de EE. UU. Ahora van por el carácter y la tabla
+  del aparato, también con teclado físico (`e.key`, no `e.code`).
 - **0.5.2 (21-dic-2026): sólo obedece a su propia página, y suelta la pantalla si nadie mira.**
   De la revisión general del código.
   - **Peticiones de otra web, rechazadas** (`server.same_site`, 403): el servicio no tiene

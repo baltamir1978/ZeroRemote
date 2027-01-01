@@ -187,6 +187,7 @@ class Server:
         self.audio_clients = 0
         self.uploads = 0
         self.speaker_muted = False  # lo hemos silenciado nosotros: hay que devolverlo
+        self.symbols = keys.symbols()  # los usa la web para escribir signos
         self.keyboard = None
         try:
             self.keyboard = keys.Keyboard(args.keyboard or keys.find_keyboard())
@@ -257,6 +258,7 @@ class Server:
         elif path == "/api/info" and method == "GET":
             await self.reply_json(writer, {"version": __version__, "screen": self.settings.screen,
                                            "files": self.settings.files,
+                                           "symbols": self.symbols,
                                            "roots": [{"key": r["key"], "label": r["label"]} for r in files.roots(self.home)]})
         elif path == "/api/device" and method == "GET":
             data = await asyncio.to_thread(device.info, self.battery)

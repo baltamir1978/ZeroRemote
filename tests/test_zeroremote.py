@@ -4,6 +4,7 @@
 import asyncio
 import json
 import os
+import string
 import struct
 import tempfile
 import time
@@ -159,6 +160,20 @@ class KeyboardTest(unittest.TestCase):
         self.assertEqual(sorted(key_events[3:]), [(1, 1, 0), (1, 30, 0)])
         # Cada tecla va seguida de su SYN_REPORT.
         self.assertEqual(len(events), 2 * len(key_events))
+
+
+class SymbolsTest(unittest.TestCase):
+    def test_from_keymap_file(self):
+        with tempfile.NamedTemporaryFile("w", suffix=".map") as tmp:
+            tmp.write("# nada\nkeycode 51 = ampersand\n  keycode 90 = comma\nkeycode 30 = a\n")
+            tmp.flush()
+            self.assertEqual(keys.symbols(tmp.name), {"&": 51, ",": 90})
+
+    def test_default_has_every_ascii_symbol(self):
+        table = keys.symbols("/no/existe")
+        self.assertEqual(set(table), set(string.punctuation))
+        self.assertEqual(len(set(table.values())), len(table))  # ningún código repetido
+        self.assertEqual(set(table), set(keys.KEYSYMS.values()))
 
 
 class StatusTest(unittest.TestCase):
@@ -535,6 +550,7 @@ class FileApiTest(unittest.TestCase):
         self.assertEqual(code, 403)
         info = json.loads(self.call("GET", "/api/info")[1])
         self.assertEqual((info["screen"], info["files"]), (True, False))
+        self.assertIn(",", info["symbols"])
 
 
 if __name__ == "__main__":
